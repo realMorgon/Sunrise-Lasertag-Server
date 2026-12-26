@@ -1,16 +1,9 @@
 package data
 
-import "encoding/binary"
-
-// ===== GENERAL EVENT =====
-
-type GameEvent struct {
-	EventType      byte
-	Devices        map[int]Device
-	Players        map[MacAddress]Player
-	DeviceID       int
-	AdditionalData []byte
-}
+import (
+	"encoding/binary"
+	"errors"
+)
 
 // ===== EVENT TYPES =====
 
@@ -20,15 +13,15 @@ type SyncData struct {
 	TimeDifference uint32
 }
 
-func NewSyncData(b []byte) (*SyncData, bool) {
+func NewSyncData(b []byte) (*SyncData, error) {
 	if len(b) < 12 {
-		return nil, false
+		return nil, errors.New("Sync Data: Invalid input data")
 	}
 	return &SyncData{
 		Mac:            MacAddress(b[:6]),
 		DeviceType:     uint8(b[6]),
 		TimeDifference: binary.LittleEndian.Uint32(b[8:12]),
-	}, true
+	}, nil
 }
 
 type ShootData struct {

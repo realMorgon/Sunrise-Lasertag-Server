@@ -1,30 +1,45 @@
 package handlers
 
 import (
-	"fmt"
-	"log"
+	"log/slog"
 	"strconv"
+	"time"
 
 	"github.com/realMorgon/Sunrise-Lasertag-Server/data"
 )
 
+var latestCounter = make(map[int]int)
+
 var macIPIndex = make(map[data.MacAddress]int)
 var deviceLimbo = make(map[data.MacAddress]data.Device)
 
-var Handlers = map[byte]func(players map[data.MacAddress]data.Player, devices map[int]data.Device, eventData data.GameEvent, additionalData []byte){
+func validatePacketCounter(event data.GameEvent) {
+	var id = event.DeviceID
+
+	var newCounter = event.PacketCounter
+	var currentCounter = latestCounter[id]
+
+	if newCounter <= uint16(currentCounter) {
+		slog.Warn("Invalid Packet Count. Skipping...")
+	}
+}
+
+var GameEventHandlers = map[byte]func(players map[data.MacAddress]data.Player, devices map[int]data.Device, eventData data.GameEvent, additionalData []byte){
 	//0x01: Gerät verbindet sich mit dem Server
 	0x01: func(players map[data.MacAddress]data.Player, devices map[int]data.Device, eventData data.GameEvent, additionalData []byte) {
 
-		syncData, ok := data.NewSyncData(additionalData)
-		if !ok {
-			log.Fatal("Sync Package not enough data")
+		currentTime := time.Now().UnixMilli()
+
+		syncData, err := data.NewSyncData(additionalData)
+		if err != nil {
+			slog.Error(err.Error())
 			return
 		}
 
 		// Gerät bereits im Spiel, behält ID
 		if device, exists := devices[eventData.DeviceID]; exists && device.GetMAC() == syncData.Mac {
-			device.SetTimeDifference(syncData.TimeDifference)
-			fmt.Println("Mac: " + strconv.Itoa(eventData.DeviceID) + " ist wieder onine")
+			device.SetBootTime(currentTime - int64(syncData.TimeDifference))
+			slog.Info("Device reconnected", "mac", syncData.Mac, "id", eventData.DeviceID)
 			return
 		}
 
@@ -32,11 +47,11 @@ var Handlers = map[byte]func(players map[data.MacAddress]data.Player, devices ma
 		if oldID, exists := macIPIndex[syncData.Mac]; exists {
 			devices[eventData.DeviceID] = devices[oldID]
 			delete(devices, oldID)
-			devices[eventData.DeviceID].SetTimeDifference(syncData.TimeDifference)
+			devices[eventData.DeviceID].SetBootTime(currentTime - int64(syncData.TimeDifference))
 
 			macIPIndex[syncData.Mac] = eventData.DeviceID
 
-			fmt.Println("Mac: " + strconv.Itoa(eventData.DeviceID) + " ist wieder onine, jetzt mit der ID: " + strconv.Itoa(eventData.DeviceID))
+			slog.Info("Device reconnected, new id", "mac", syncData.Mac, "id", eventData.DeviceID)
 			return
 		}
 
@@ -44,10 +59,10 @@ var Handlers = map[byte]func(players map[data.MacAddress]data.Player, devices ma
 		if device, exists := deviceLimbo[syncData.Mac]; exists {
 			devices[eventData.DeviceID] = device
 			delete(deviceLimbo, syncData.Mac)
-			devices[eventData.DeviceID].SetTimeDifference(syncData.TimeDifference)
+			devices[eventData.DeviceID].SetBootTime(currentTime - int64(syncData.TimeDifference))
 
 			macIPIndex[syncData.Mac] = eventData.DeviceID
-			fmt.Println("Mac: " + strconv.Itoa(eventData.DeviceID) + " wurde aus dem Limbo geholt, jetzt mit der ID: " + strconv.Itoa(eventData.DeviceID))
+			slog.Info("Device returns from limbo", "mac", syncData.Mac, "id", eventData.DeviceID)
 			return
 		}
 
@@ -58,19 +73,21 @@ var Handlers = map[byte]func(players map[data.MacAddress]data.Player, devices ma
 		if oldDevice, exists := devices[eventData.DeviceID]; exists && oldDevice.GetMAC() != syncData.Mac {
 			deviceLimbo[oldDevice.GetMAC()] = oldDevice
 
+			slog.Info("Device moved to limbo", "mac", oldDevice.GetMAC(), "id", eventData.DeviceID)
+
 			delete(macIPIndex, oldDevice.GetMAC())
 			delete(devices, eventData.DeviceID)
-
-			fmt.Println("ID: " + strconv.Itoa(eventData.DeviceID) + " wurde in den Limbo verschoben")
 		}
 
-		devices[eventData.DeviceID] = data.NewDevice(syncData.Mac, syncData.DeviceType, syncData.TimeDifference)
-		fmt.Println("ID: " + strconv.Itoa(eventData.DeviceID) + " beginnt bei " + strconv.FormatInt(int64(syncData.TimeDifference), 10) + " mills")
+		// Base case
+
+		devices[eventData.DeviceID] = data.NewDevice(syncData.Mac, syncData.DeviceType, currentTime-int64(syncData.TimeDifference))
+		slog.Info("New device connected", "id", strconv.Itoa(eventData.DeviceID), "boot_time", currentTime-int64(syncData.TimeDifference), "global_time", currentTime)
 
 		if syncData.DeviceType == 0x32 {
 			players[syncData.Mac] = data.NewPlayer(eventData.DeviceID)
 
-			fmt.Println(players)
+			slog.Debug("Spieler aktualisiert", "players", players)
 		}
 
 		macIPIndex[syncData.Mac] = eventData.DeviceID

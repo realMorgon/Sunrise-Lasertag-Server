@@ -1,34 +1,34 @@
 package data
 
 import (
-	"fmt"
+	"log/slog"
 )
 
 type Device interface {
-	GetTimeDifference() uint32
-	SetTimeDifference(timeDifference uint32)
+	GetBootTime() int64
+	SetBootTime(bootTime int64)
 	GetType() uint8
 	GetMAC() MacAddress
 }
 
 type device struct {
-	mac        MacAddress
-	time       uint32
+	macAddress MacAddress
+	bootTime   int64
 	deviceType uint8
 }
 
-func NewDevice(mac MacAddress, deviceType uint8, timeDifference uint32) Device {
+func NewDevice(mac MacAddress, deviceType uint8, bootTime int64) Device {
 	d := &device{
-		mac:        mac,
-		time:       timeDifference,
+		macAddress: mac,
+		bootTime:   bootTime,
 		deviceType: deviceType,
 	}
-	fmt.Println("Neues Gerät erstellt: Time =", d.time, ", Type =", d.deviceType)
+	slog.Info("Neues Gerät erstellt: Boot Time, Device Type", "time", d.bootTime, "type", d.deviceType)
 	return d
 }
 
-func (d *device) GetTimeDifference() uint32 {
-	return d.time
+func (d *device) GetBootTime() int64 {
+	return d.bootTime
 }
 
 func (d *device) GetType() uint8 {
@@ -36,9 +36,9 @@ func (d *device) GetType() uint8 {
 }
 
 func (d *device) GetMAC() MacAddress {
-	return d.mac
+	return d.macAddress
 }
 
-func (d *device) SetTimeDifference(timeDifference uint32) {
-	d.time = timeDifference
+func (d *device) SetBootTime(timeDifference int64) {
+	d.bootTime = timeDifference
 }

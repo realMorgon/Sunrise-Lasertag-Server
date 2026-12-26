@@ -2,7 +2,9 @@ package main
 
 import (
 	"encoding/binary"
-	"fmt"
+	"flag"
+	"log/slog"
+	"os"
 	"strconv"
 	"strings"
 	"time"
@@ -23,25 +25,45 @@ var startTime = time.Now().UnixMilli()
 
 func main() {
 
-	fmt.Println("Beep boop beep beep boop...")
-	fmt.Println("Server started at " + time.Now().String() + " which is equal to " + strconv.FormatInt(startTime, 10) + " mills")
+	debug := flag.Bool("debug", false, "Debug-Logs anzeigen")
+	flag.Parse()
+
+	level := slog.LevelInfo
+	if *debug {
+		level = slog.LevelDebug
+	}
+
+	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stdout,
+		&slog.HandlerOptions{Level: level})))
+
+	slog.Info("Beep boop beep beep boop...")
+
+	slog.Debug("Enabled debug messages")
+
+	slog.Info("Server started", "start_date", time.UnixMilli(startTime).Format("12.12.2012 12:12:12.123"), "start_time", startTime)
 
 	eventChannel := make(chan data.GameEvent)
 
 	go runUDP(eventChannel)
 	go runHTTP()
 
-	for event := range eventChannel {
-		handler, exists := handlers.Handlers[event.EventType]
+	slog.Debug("Started Web Services")
+
+	startChannels(eventChannel)
+}
+
+func startChannels(eventChannel chan data.GameEvent) {
+	for ChannelEvent := range eventChannel {
+		handler, exists := handlers.GameEventHandlers[ChannelEvent.EventType]
 		if exists {
-			handler(players, devices, event, event.AdditionalData)
+
+			handler(players, devices, ChannelEvent, ChannelEvent.AdditionalData)
 		}
 	}
-
 }
 
 func runUDP(eventChannel chan data.GameEvent) {
-	fmt.Println("UDP server started")
+	slog.Info("UDP server started")
 	addr, err := net.ResolveUDPAddr("udp", "192.168.4.1:9999")
 	if err != nil {
 		log.Fatal(err)
@@ -57,31 +79,49 @@ func runUDP(eventChannel chan data.GameEvent) {
 
 	for {
 		n, RemoteAddr, err := conn.ReadFromUDP(buf)
+		globalTime := time.Now().UnixMilli()
 		if err != nil {
-			log.Fatal(err)
+			slog.Error(err.Error())
 		}
 		payload := buf[:n]
 
-		fmt.Println("Received " + strconv.Itoa(n) + " bytes from " + RemoteAddr.String())
-		fmt.Printf("Payload: %08b\n", payload)
+		// fmt.Println("Received " + strconv.Itoa(n) + " bytes from " + RemoteAddr.String())
+		// fmt.Printf("Payload: %08b\n", payload)
 
 		id, err := strconv.Atoi(strings.Split(RemoteAddr.IP.String(), ".")[3])
 		if err != nil {
-			log.Fatal(err)
+			slog.Error(err.Error())
 		}
 
 		eventType := payload[0]
-		fmt.Printf("Event type: %d\n", eventType)
 		packetCouter := binary.LittleEndian.Uint16(payload[1:3])
-		fmt.Printf("Packet counter: %d\n", packetCouter)
-		timestamp := binary.LittleEndian.Uint32(payload[4:8])
-		fmt.Printf("Timestamp: %d\n", timestamp)
+		slog.Debug("Event type", "event_type", eventType)
+		slog.Debug("Packet counter", "packet_count", packetCouter)
+
+		localTime := binary.LittleEndian.Uint32(payload[4:8])
+		slog.Debug("Local Time", "local_time", localTime)
+
+		var timestamp int64
+
+		if eventType != 0x01 {
+
+			timestamp = calculateTime(id, localTime)
+
+			if !((globalTime-500) < timestamp && timestamp < (globalTime+500)) {
+				slog.Warn("Invalid timestamp. Off by more than 0.5 sec to server timer. Skipping...", "global_time", globalTime, "local_time", localTime)
+				continue
+			}
+		} else {
+			timestamp = int64(localTime)
+		}
 
 		gameEvent := data.GameEvent{
 			EventType:      eventType,
 			Devices:        devices,
 			Players:        players,
 			DeviceID:       id,
+			PacketCounter:  packetCouter,
+			Timestamp:      timestamp,
 			AdditionalData: payload[8:],
 		}
 
@@ -99,7 +139,7 @@ func runHTTP() {
 	router.StaticFile("/", "./static/index.html")
 
 	router.GET("/api/test", func(context *gin.Context) {
-		fmt.Println("Anfrage erhalten!")
+		slog.Debug("Anfrage erhalten!")
 		context.String(200, "Anfrage erhalten!")
 	})
 
@@ -130,5 +170,5 @@ func runHTTP() {
 }
 
 func calculateTime(clientid int, clienttime uint32) int64 {
-	return startTime + int64(clienttime) - int64(devices[clientid].GetTimeDifference())
+	return devices[clientid].GetBootTime() + int64(clienttime)
 }

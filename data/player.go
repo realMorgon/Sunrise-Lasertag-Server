@@ -1,17 +1,23 @@
 package data
 
 import (
-	"fmt"
+	"log/slog"
 	"strconv"
+
+	"github.com/google/uuid"
 )
 
 type Player interface {
+	GetUUID() uuid.UUID
+
 	GetHealth() int
 	DealDamage(damage int)
 	GetVestID() int
 }
 
 type player struct {
+	playerUUID uuid.UUID
+
 	hitPoints int
 	vestID    int
 }
@@ -21,14 +27,18 @@ func NewPlayer(vest_id int) Player {
 		hitPoints: 1,
 		vestID:    vest_id,
 	}
-	fmt.Println("Created Player")
+	slog.Info("Created Player")
 	return p
+}
+
+func (p *player) GetUUID() uuid.UUID {
+	return p.playerUUID
 }
 
 func (p *player) DealDamage(damage int) {
 	var old_hp = p.hitPoints
 	p.hitPoints = max(p.hitPoints-damage, 0)
-	fmt.Println("Reduced Hit Points from " + strconv.Itoa(old_hp) + " to " + strconv.Itoa(p.hitPoints))
+	slog.Debug("Reduced Hit Points: ", "old_hp", strconv.Itoa(old_hp), "new_hp", strconv.Itoa(p.hitPoints))
 }
 
 func (p *player) GetHealth() int {
