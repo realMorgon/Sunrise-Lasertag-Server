@@ -86,7 +86,7 @@ var GameEventHandlers = map[byte]func(players map[data.MacAddress]data.Player, d
 			slog.Info("New device connected", "id", strconv.Itoa(eventData.DeviceID), "boot_time", currentTime-int64(syncData.TimeDifference), "global_time", currentTime)
 
 			if syncData.DeviceType == 0x32 {
-				players[syncData.Mac] = data.NewPlayer(eventData.DeviceID)
+				players[syncData.Mac] = data.NewPlayer()
 
 				slog.Debug("Spieler aktualisiert", "players", players)
 			}

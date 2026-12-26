@@ -12,20 +12,17 @@ type Player interface {
 
 	GetHealth() int
 	DealDamage(damage int)
-	GetVestID() int
 }
 
 type player struct {
 	playerUUID uuid.UUID
 
 	hitPoints int
-	vestID    int
 }
 
-func NewPlayer(vest_id int) Player {
+func NewPlayer() Player {
 	p := &player{
 		hitPoints: 1,
-		vestID:    vest_id,
 	}
 	slog.Info("Created Player")
 	return p
@@ -43,8 +40,4 @@ func (p *player) DealDamage(damage int) {
 
 func (p *player) GetHealth() int {
 	return p.hitPoints
-}
-
-func (p *player) GetVestID() int {
-	return p.vestID
 }
