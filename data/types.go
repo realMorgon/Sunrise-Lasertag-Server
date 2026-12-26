@@ -9,5 +9,6 @@ type GameEvent struct {
 	DeviceID       int
 	PacketCounter  uint16
 	Timestamp      int64
+	RecieveTime    int64
 	AdditionalData []byte
 }

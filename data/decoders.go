@@ -3,6 +3,7 @@ package data
 import (
 	"encoding/binary"
 	"errors"
+	"net"
 )
 
 // ===== EVENT TYPES =====
@@ -11,6 +12,7 @@ type SyncData struct {
 	Mac            MacAddress
 	DeviceType     uint8
 	TimeDifference uint32
+	Connection     *net.UDPConn
 }
 
 func NewSyncData(b []byte) (*SyncData, error) {
