@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"encoding/binary"
 	"flag"
 	"log/slog"
@@ -40,30 +41,10 @@ func main() {
 
 	slog.Debug("Enabled debug messages")
 
-	slog.Info("Server started", "start_date", time.UnixMilli(startTime).Format("12.12.2012 12:12:12.123"), "start_time", startTime)
+	slog.Info("Server started", "start_date", time.UnixMilli(startTime).Format("02.01.2006 15:04:05.000"), "start_time", startTime)
 
 	eventChannel := make(chan data.GameEvent)
 
-	go runUDP(eventChannel)
-	go runHTTP()
-
-	slog.Debug("Started Web Services")
-
-	startChannels(eventChannel)
-}
-
-func startChannels(eventChannel chan data.GameEvent) {
-	for ChannelEvent := range eventChannel {
-		handler, exists := handlers.GameEventHandlers[ChannelEvent.EventType]
-		if exists {
-
-			handler(players, devices, ChannelEvent, ChannelEvent.AdditionalData)
-		}
-	}
-}
-
-func runUDP(eventChannel chan data.GameEvent) {
-	slog.Info("UDP server started")
 	addr, err := net.ResolveUDPAddr("udp", "192.168.4.1:9999")
 	if err != nil {
 		log.Fatal(err)
@@ -75,6 +56,44 @@ func runUDP(eventChannel chan data.GameEvent) {
 	}
 	defer conn.Close()
 
+	slog.Info("UDP server started")
+
+	go runUDP(eventChannel, conn)
+	go runHTTP()
+
+	slog.Debug("Started Web Services")
+
+	startChannels(eventChannel, conn)
+}
+
+func startChannels(eventChannel chan data.GameEvent, conn *net.UDPConn) {
+	for channelEvent := range eventChannel {
+
+		handler, exists := handlers.GameEventHandlers[channelEvent.EventType]
+		if exists {
+
+			error := handlers.ValidatePacketCounter(channelEvent)
+
+			if error != nil && channelEvent.EventType != 0x01 {
+				slog.Warn(error.Error())
+				continue
+			}
+
+			if channelEvent.EventType != 0x01 {
+
+				channelEvent.Timestamp = devices[channelEvent.DeviceID].GetBootTime() + int64(channelEvent.Timestamp)
+
+				if !((channelEvent.RecieveTime-500) < channelEvent.Timestamp && channelEvent.Timestamp < (channelEvent.RecieveTime+500)) {
+					slog.Warn("Invalid timestamp. Off by more than 0.5 sec to server timer. Skipping...", "global_time", channelEvent.RecieveTime)
+					continue
+				}
+			}
+			handler(players, devices, conn, channelEvent, channelEvent.AdditionalData)
+		}
+	}
+}
+
+func runUDP(eventChannel chan data.GameEvent, conn *net.UDPConn) {
 	buf := make([]byte, 1024)
 
 	for {
@@ -93,7 +112,18 @@ func runUDP(eventChannel chan data.GameEvent) {
 			slog.Error(err.Error())
 		}
 
+		if len(payload) < 8 {
+			slog.Warn("Recieved incomplete package", "length", len(payload), "ip", RemoteAddr)
+			continue
+		}
+
 		eventType := payload[0]
+
+		if devices[id] == nil && eventType != 0x01 {
+			slog.Warn("Recieved Package from unknown device. Skipping...", "ip", RemoteAddr)
+			continue
+		}
+
 		packetCouter := binary.LittleEndian.Uint16(payload[1:3])
 		slog.Debug("Event type", "event_type", eventType)
 		slog.Debug("Packet counter", "packet_count", packetCouter)
@@ -101,28 +131,15 @@ func runUDP(eventChannel chan data.GameEvent) {
 		localTime := binary.LittleEndian.Uint32(payload[4:8])
 		slog.Debug("Local Time", "local_time", localTime)
 
-		var timestamp int64
-
-		if eventType != 0x01 {
-
-			timestamp = calculateTime(id, localTime)
-
-			if !((globalTime-500) < timestamp && timestamp < (globalTime+500)) {
-				slog.Warn("Invalid timestamp. Off by more than 0.5 sec to server timer. Skipping...", "global_time", globalTime, "local_time", localTime)
-				continue
-			}
-		} else {
-			timestamp = int64(localTime)
-		}
-
 		gameEvent := data.GameEvent{
 			EventType:      eventType,
 			Devices:        devices,
 			Players:        players,
 			DeviceID:       id,
 			PacketCounter:  packetCouter,
-			Timestamp:      timestamp,
-			AdditionalData: payload[8:],
+			Timestamp:      int64(localTime),
+			RecieveTime:    globalTime,
+			AdditionalData: bytes.Clone(payload[8:]),
 		}
 
 		eventChannel <- gameEvent
@@ -167,8 +184,4 @@ func runHTTP() {
 	// })
 
 	router.Run("192.168.4.1:5000")
-}
-
-func calculateTime(clientid int, clienttime uint32) int64 {
-	return devices[clientid].GetBootTime() + int64(clienttime)
 }
