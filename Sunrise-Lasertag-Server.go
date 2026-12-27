@@ -81,8 +81,6 @@ func startChannels(eventChannel chan data.GameEvent, conn *net.UDPConn) {
 
 			if channelEvent.EventType != 0x01 {
 
-				channelEvent.Timestamp = devices[channelEvent.DeviceID].GetBootTime() + int64(channelEvent.Timestamp)
-
 				if devices[channelEvent.DeviceID] == nil && channelEvent.EventType != 0x01 {
 					slog.Warn("Recieved Package from unknown device. Skipping...", "ip", net.UDPAddr{
 						IP:   net.IPv4(192, 168, 4, byte(channelEvent.DeviceID)),
@@ -90,6 +88,8 @@ func startChannels(eventChannel chan data.GameEvent, conn *net.UDPConn) {
 					})
 					continue
 				}
+
+				channelEvent.Timestamp = devices[channelEvent.DeviceID].GetBootTime() + int64(channelEvent.Timestamp)
 
 				if !((channelEvent.RecieveTime-500) < channelEvent.Timestamp && channelEvent.Timestamp < (channelEvent.RecieveTime+500)) {
 					slog.Warn("Invalid timestamp. Off by more than 0.5 sec to server timer. Skipping...", "global_time", channelEvent.RecieveTime)
